@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Capybara Onsen</title>
+  <link href="https://googleapis.com" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      background: #233029;
+      color: #f7efe2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+    }
+
+    /* START SCREEN */
+    .arcade-screen {
+      position: relative;
+      width: 640px;
+      max-width: 95vw;
+      height: 480px;
+      background: linear-gradient(180deg, #2b1d38 0%, #4a304d 48%, #28748a 48%, #1b5263 100%);
+      border: 8px solid #d4a359;
+      border-radius: 12px;
+      box-shadow: 0 0 30px rgba(0, 0, 0, 0.8), inset 0 0 20px rgba(0, 0, 0, 0.6);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 28px 20px 20px;
+      overflow: hidden;
+      font-family: 'Press Start 2P', monospace;
+    }
+
+    .arcade-screen::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%);
+      background-size: 100% 4px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .title-container {
+      text-align: center;
+      z-index: 2;
+      animation: floatTitle 3s ease-in-out infinite;
+    }
+
+    .arcade-screen h1 {
+      margin: 0;
+      font-family: 'Press Start 2P', monospace;
+      font-size: 38px;
+      line-height: 1.3;
+      color: #ffde59;
+      text-transform: uppercase;
+      text-shadow: 4px 4px 0px #d95726, 8px 8px 0px #3d1824;
+      letter-spacing: 2px;
+    }
+
+    #startScene {
+      image-rendering: pixelated;
+      width: 360px;
+      height: 220px;
+      z-index: 2;
+    }
+
+    .start-prompt {
+      font-family: 'Press Start 2P', monospace;
+      font-size: 18px;
+      color: #ffffff;
+      text-shadow: 3px 3px 0px #143642;
+      z-index: 5;
+      animation: blink 1s steps(2, start) infinite;
+      padding: 10px;
+      cursor: pointer;
+    }
+
+    .credits {
+      font-family: 'Press Start 2P', monospace;
+      font-size: 10px;
+      color: #a8e6cf;
+      text-shadow: 2px 2px 0px #143642;
+      z-index: 2;
+      letter-spacing: 1px;
+      text-align: center;
+    }
+
+    @keyframes blink { to { visibility: hidden; } }
+    @keyframes floatTitle {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+
+    /* MAIN GAME */
+    #gameContainer {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    #hud {
+      width: 600px;
+      max-width: 95vw;
+      display: flex;
+      justify-content: space-between;
+      background: #35473d;
+      padding: 12px 20px;
+      border-radius: 14px 14px 0 0;
+      border: 3px solid #8c6239;
+      border-bottom: none;
+      font-weight: bold;
+      font-size: 1.1rem;
+    }
+
+    #game {
+      background: linear-gradient(to bottom, #a8dadc 0%, #f1faee 72%, #52b788 72%, #40916c 100%);
+      border: 3px solid #8c6239;
+      border-radius: 0 0 14px 14px;
+      max-width: 95vw;
+      display: block;
+      cursor: none;
+    }
+
+    p { margin: 10px 0 0; font-size: 0.9rem; opacity: 0.85; text-align: center; }
+  </style>
+</head>
+<body>
+
+  <div class="arcade-screen" id="startScreen">
+    <div class="title-container">
+      <h1>Capybara<br>Onsen</h1>
+    </div>
+    <canvas id="startScene" width="180" height="110"></canvas>
+    <div class="start-prompt" id="startPrompt">PRESS SPACE</div>
+    <div class="credits">by Sophie (with help from Gemini)</div>
+  </div>
+
+  <div id="gameContainer">
+    <div id="hud">
+      <span>🍊 Score: <span id="score">0</span></span>
+      <span>🏆 Best: <span id="best">0</span></span>
+      <span>❤️ Chill: <span id="lives">3</span></span>
+    </div>
+    <canvas id="game" width="600" height="450"></canvas>
+    <p>Move with <b>Arrow Keys</b> or <b>A & D</b> • Catch Yuzus & Watermelons • Dodge Pinecones!</p>
+  </div>
+
+  <script>
+    const startCanvas = document.getElementById('startScene');
+    const startCtx = startCanvas.getContext('2d');
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    let gameStarted = false;
+    let startAnimationId;
+    let startFrame = 0;
+
+    const steamWisps = [
+      { x: 45, y: 55, speed: 0.15, offset: 0 },
+      { x: 90, y: 30, speed: 0.18, offset: 2 },
+      { x: 135, y: 50, speed: 0.14, offset: 4 }
+    ];
+
+    function px(x, y, w, h, color) {
+      startCtx.fillStyle = color;
+      startCtx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function drawStartYuzu(x, y) {
+      px(x + 2, y + 1, 8, 8, '#ffbe0b');
+      px(x + 1, y + 2, 10, 6, '#ffbe0b');
+      px(x + 2, y + 7, 8, 2, '#fb8500');
+      px(x + 3, y + 2, 2, 2, '#fff3b0');
+      px(x + 5, y, 2, 2, '#38b000');
+      px(x + 7, y, 3, 1, '#70e000');
+    }
+
+    function drawStartScene() {
+      if (gameStarted) return;
+      startCtx.clearRect(0, 0, startCanvas.width, startCanvas.height);
+      startFrame++;
+
+      const bob = Math.sin(startFrame * 0.05) * 1.5;
+
+      steamWisps.forEach(wisp => {
+        wisp.y -= wisp.speed;
+        if (wisp.y < 5) wisp.y = 65;
+        const sway = Math.sin(startFrame * 0.04 + wisp.offset) * 3;
+        px(wisp.x + sway, wisp.y, 4, 4, 'rgba(255, 255, 255, 0.35)');
+        px(wisp.x + sway + 2, wisp.y - 4, 4, 4, 'rgba(255, 255, 255, 0.25)');
+        px(wisp.x + sway - 1, wisp.y - 8, 3, 3, 'rgba(255, 255, 255, 0.15)');
+      });
+
+      px(10, 58, 24, 14, '#5c6b73');
+      px(14, 54, 16, 4, '#7d8597');
+      px(145, 56, 26, 16, '#5c6b73');
+      px(150, 52, 18, 4, '#7d8597');
+
+      const cy = 48 + bob;
+      px(58, cy + 12, 54, 18, '#9c6644');
+      px(62, cy + 10, 46, 4, '#b08968');
+      px(84, cy - 2, 34, 22, '#9c6644');
+      px(88, cy - 4, 26, 4, '#9c6644');
+      px(114, cy + 2, 8, 14, '#7f5539');
+
+      px(84, cy - 6, 5, 5, '#582f0e');
+      px(93, cy - 6, 5, 5, '#582f0e');
+
+      px(98, cy + 5, 6, 2, '#3d1e0d');
+      px(97, cy + 4, 1, 1, '#3d1e0d');
+      px(104, cy + 4, 1, 1, '#3d1e0d');
+
+      px(118, cy + 3, 3, 3, '#3d1e0d');
+      px(116, cy + 11, 5, 1, '#3d1e0d');
+      px(100, cy + 9, 4, 2, '#ff758f');
+
+      drawStartYuzu(96, cy - 14);
+      const yuzuBob1 = Math.sin(startFrame * 0.06 + 1) * 1.5;
+      const yuzuBob2 = Math.sin(startFrame * 0.06 + 3) * 1.5;
+      drawStartYuzu(32, 74 + yuzuBob1);
+      drawStartYuzu(136, 72 + yuzuBob2);
+
+      startCtx.fillStyle = 'rgba(72, 202, 228, 0.55)';
+      startCtx.fillRect(0, 74, startCanvas.width, 36);
+
+      const rippleShift = Math.floor(Math.sin(startFrame * 0.05) * 3);
+      px(52 + rippleShift, 76, 66, 2, '#ade8f4');
+      px(28 - rippleShift, 82, 18, 2, '#ade8f4');
+      px(132 + rippleShift, 80, 18, 2, '#ade8f4');
+      px(70 - rippleShift, 92, 40, 2, '#90e0ef');
+
+      startAnimationId = requestAnimationFrame(drawStartScene);
+    }
+
+    drawStartScene();
+
+    let score = 0;
+    let best = 0;
+    let lives = 3;
+    let gameOver = false;
+    let stackCount = 0;
+
+    const capy = { x: 300, y: 345, w: 90, h: 55, speed: 7, facing: 1 };
+    const keys = {};
+    let items = [];
+    let particles = [];
+    let spawnTimer = 0;
+
+    function launchGame() {
+      if (gameStarted) return;
+      gameStarted = true;
+      cancelAnimationFrame(startAnimationId);
+      document.getElementById('startScreen').style.display = 'none';
+      document.getElementById('gameContainer').style.display = 'flex';
+      updateHUD();
+      gameLoop();
+    }
+
+    document.getElementById('startPrompt').addEventListener('click', launchGame);
+
+    document.addEventListener('keydown', e => {
+      const isSpace = e.code === 'Space' || e.key === ' ' || e.keyCode === 32;
+      if (!gameStarted && isSpace) {
+        e.preventDefault();
+        launchGame();
+        return;
+      }
+
+      keys[e.key] = true;
+      if (gameStarted && gameOver && isSpace) {
+        e.preventDefault();
+        resetGame();
+      }
+    });
+
+    document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+    canvas.addEventListener('mousemove', e => {
+      if (!gameStarted || gameOver) return;
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+      if (mouseX > capy.x + 2) capy.facing = 1;
+      else if (mouseX < capy.x - 2) capy.facing = -1;
+      capy.x = Math.max(55, Math.min(canvas.width - 55, mouseX));
+    });
+
+    canvas.addEventListener('click', () => {
+      if (gameStarted && gameOver) resetGame();
+    });
+
+    function resetGame() {
+      score = 0;
+      lives = 3;
+      stackCount = 0;
+      items = [];
+      particles = [];
+      gameOver = false;
+      updateHUD();
+    }
+
+    function updateHUD() {
+      document.getElementById('score').innerText = score;
+      document.getElementById('best').innerText = best;
+      document.getElementById('lives').innerText = '❤️'.repeat(Math.max(0, lives));
+    }
+
+    function spawnItem() {
+      const roll = Math.random();
+      let type = 'yuzu';
+      if (roll > 0.72) type = 'pinecone';
+      else if (roll > 0.55) type = 'melon';
+
+      items.push({
+        x: 40 + Math.random() * (canvas.width - 80),
+        y: -25,
+        vy: 2.8 + Math.random() * 2 + (score * 0.008),
+        type: type
+      });
+    }
+
+    function addPop(x, y, text, color) {
+      particles.push({ x, y, text, color, life: 45 });
+    }
+
+    function update() {
+      if (gameOver) return;
+
+      if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+        capy.x = Math.max(55, capy.x - capy.speed);
+        capy.facing = -1;
+      }
+      if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+        capy.x = Math.min(canvas.width - 55, capy.x + capy.speed);
+        capy.facing = 1;
+      }
+
+      spawnTimer--;
+      if (spawnTimer <= 0) {
+        spawnItem();
+        spawnTimer = Math.max(22, 55 - Math.floor(score / 15));
+      }
+
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        it.y += it.vy;
+
+        if (Math.abs(it.x - capy.x) < 48 && Math.abs(it.y - (capy.y - 10)) < 32) {
+          if (it.type === 'pinecone') {
+            lives--;
+            stackCount = 0;
+            addPop(capy.x, capy.y - 45, 'Ouch! -1 Chill', '#e63946');
+            if (lives <= 0) {
+              gameOver = true;
+              if (score > best) best = score;
+            }
+          } else {
+            const pts = it.type === 'melon' ? 25 : 10;
+            score += pts;
+            if (score > best) best = score;
+            stackCount = Math.min(5, stackCount + 1);
+            addPop(capy.x, capy.y - 45, `+${pts}`, '#2b9348');
+          }
+          items.splice(i, 1);
+          updateHUD();
+          continue;
+        }
+
+        if (it.y > canvas.height + 20) items.splice(i, 1);
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        particles[i].y -= 0.8;
+        particles[i].life--;
+        if (particles[i].life <= 0) particles.splice(i, 1);
+      }
+    }
+
+    function drawYuzu(x, y, r = 13) {
+      ctx.fillStyle = '#ffb703';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#52b788';
+      ctx.beginPath();
+      ctx.ellipse(x + 5, y - r + 2, 6, 3, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawMelon(x, y) {
+      ctx.fillStyle = '#2d6a4f';
+      ctx.beginPath();
+      ctx.arc(x, y, 16, 0, Math.PI);
+      ctx.fill();
+      ctx.fillStyle = '#e63946';
+      ctx.beginPath();
+      ctx.arc(x, y, 12, 0, Math.PI);
+      ctx.fill();
+    }
+
+    function drawPinecone(x, y) {
+      ctx.fillStyle = '#5c4033';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 12, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#3b261d';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    function drawCapybara() {
+      ctx.save();
+      ctx.translate(capy.x, capy.y);
+      ctx.scale(capy.facing, 1);
+
+      ctx.fillStyle = '#48cae4';
+      ctx.beginPath();
+      ctx.ellipse(0, 22, 62, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#8b6343';
+      ctx.beginPath();
+      ctx.ellipse(-5, 5, 42, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#9c704c';
+      ctx.beginPath();
+      ctx.roundRect(22, -26, 36, 30, 11);
+      ctx.fill();
+
+      ctx.fillStyle = '#4a3321';
+      ctx.beginPath();
+      ctx.roundRect(47, -20, 11, 20, 6);
+      ctx.fill();
+
+      ctx.fillStyle = '#4a3321';
+      ctx.beginPath();
+      ctx.arc(25, -26, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#2b1d12';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(34, -15);
+      ctx.lineTo(43, -15);
+      ctx.stroke();
+
+      for (let s = 0; s < stackCount; s++) {
+        drawYuzu(36, -34 - (s * 18), 10);
+      }
+
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = '#90e0ef';
+      ctx.fillRect(0, 345, canvas.width, 105);
+
+      drawCapybara();
+
+      items.forEach(it => {
+        if (it.type === 'yuzu') drawYuzu(it.x, it.y);
+        else if (it.type === 'melon') drawMelon(it.x, it.y);
+        else drawPinecone(it.x, it.y);
+      });
+
+      particles.forEach(p => {
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillStyle = p.color;
+        ctx.textAlign = 'center';
+        ctx.fillText(p.text, p.x, p.y);
+      });
+
+      if (gameOver) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 34px sans-serif';
+        ctx.fillText('Nap Time! (Game Over)', canvas.width / 2, 195);
+        ctx.font = '20px sans-serif';
+        ctx.fillText(`Final Score: ${score}`, canvas.width / 2, 235);
+        ctx.font = '16px sans-serif';
+        ctx.fillStyle = '#ffde59';
+        ctx.fillText('Press Space or Click to Play Again', canvas.width / 2, 275);
+      }
+    }
+
+    function gameLoop() {
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+  </script>
+</body>
+</html>
