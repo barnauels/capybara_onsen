@@ -1,6 +1,6 @@
 # Capybara Onsen
 
-An `html` video game vibe coded (with Gemini) by Sophie Auel, November-December 2026
+An `html` video game vibe coded (with Gemini) by Sophie, November-December 2026
 
 ## Gameplay
 
